@@ -45,7 +45,7 @@ done_ ffi || ( un ffi libffi-3.4.6.tar.gz; conf --disable-docs --disable-multi-o
 done_ gpgerror || ( un gpgerror libgpg-error_1.47.orig.tar.bz2; conf --disable-doc --disable-tests --disable-nls --disable-languages; ok gpgerror ) || BAD="$BAD gpgerror"
 done_ gcrypt || ( un gcrypt libgcrypt20_1.10.3.orig.tar.bz2
   [ $T = ios ] && sed -i.bak '/^SUBDIRS/s/ tests//' Makefile.in      # the test programs call system(), which iPhones don't have
-  [ $T = ios ] && export CFLAGS="$CFLAGS -include sys/random.h"        # for getentropy()
+  [ $T = ios ] && perl -pi -e 's/^(#include <unistd.h>.*)$/$1\n#include <sys\/random.h>/' random/rndgetentropy.c && grep -q 'sys/random.h' random/rndgetentropy.c
   conf --disable-doc --disable-asm --with-libgpg-error-prefix=$P; ok gcrypt ) || BAD="$BAD gcrypt"
 done_ pixman || ( un pixman pixman_0.42.2.orig.tar.gz; sed -i.bak 's/^SUBDIRS = pixman demos test/SUBDIRS = pixman/' Makefile.in
   conf --disable-gtk --disable-libpng --disable-openmp --disable-arm-a64-neon --disable-arm-neon --disable-arm-simd; ok pixman ) || BAD="$BAD pixman"

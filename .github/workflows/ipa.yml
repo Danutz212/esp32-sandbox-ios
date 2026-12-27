@@ -46,7 +46,6 @@ jobs:
       - name: Emulator
         run: ./ios/engine.sh ios
       - name: App
-        if: ${{ !cancelled() }}                                  # even when the emulator failed, to see all problems at once
         run: ./ios/app.sh
       - uses: actions/upload-artifact@v4
         with:
