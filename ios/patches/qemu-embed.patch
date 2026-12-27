@@ -51,15 +51,27 @@ diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/accel/tcg/tcg-accel-o
          rr_deal_with_unplugged_cpus();
      }
  
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/block/file-posix.c b/block/file-posix.c
+--- a/block/file-posix.c	2026-12-27 20:02:25.956623780 +0200
++++ b/block/file-posix.c	2026-12-27 22:22:57.007362044 +0200
+@@ -44,6 +44,8 @@
+ 
+ #if defined(__APPLE__) && (__MACH__)
+ #include <sys/ioctl.h>
++#include <sys/param.h>
++#include <sys/mount.h>
+ #if defined(HAVE_HOST_BLOCK_DEVICE)
+ #include <paths.h>
+ #include <sys/param.h>
 diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/include/qemu/osdep.h b/include/qemu/osdep.h
 --- a/include/qemu/osdep.h	2026-12-27 20:02:26.051471305 +0200
-+++ b/include/qemu/osdep.h	2026-12-27 22:17:07.631704754 +0200
++++ b/include/qemu/osdep.h	2026-12-27 22:22:57.005819866 +0200
 @@ -801,7 +801,7 @@
   * Toggle write/execute on the pages marked MAP_JIT
   * for the current thread.
   */
 -#ifdef __APPLE__
-+#ifdef __APPLE__ && !defined(CONFIG_TCG_INTERPRETER)
++#if defined(__APPLE__) && !defined(CONFIG_TCG_INTERPRETER)
  static inline void qemu_thread_jit_execute(void)
  {
      pthread_jit_write_protect_np(true);
