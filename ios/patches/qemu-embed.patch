@@ -1,4 +1,4 @@
-diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/accel/tcg/tcg-accel-ops-mttcg.c b/accel/tcg/tcg-accel-ops-mttcg.c
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/accel/tcg/tcg-accel-ops-mttcg.c b/accel/tcg/tcg-accel-ops-mttcg.c
 --- a/accel/tcg/tcg-accel-ops-mttcg.c	2026-12-27 20:02:25.903533891 +0200
 +++ b/accel/tcg/tcg-accel-ops-mttcg.c	2026-12-27 20:03:36.426169442 +0200
 @@ -24,6 +24,7 @@
@@ -18,7 +18,7 @@ diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/accel/tcg/tcg-accel-ops-mttcg.c 
  
      tcg_cpu_destroy(cpu);
      bql_unlock();
-diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/accel/tcg/tcg-accel-ops-rr.c b/accel/tcg/tcg-accel-ops-rr.c
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/accel/tcg/tcg-accel-ops-rr.c b/accel/tcg/tcg-accel-ops-rr.c
 --- a/accel/tcg/tcg-accel-ops-rr.c	2026-12-27 20:02:25.903476291 +0200
 +++ b/accel/tcg/tcg-accel-ops-rr.c	2026-12-27 20:03:36.426063202 +0200
 @@ -24,6 +24,7 @@
@@ -51,7 +51,19 @@ diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/accel/tcg/tcg-accel-ops-rr.c b/a
          rr_deal_with_unplugged_cpus();
      }
  
-diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/include/qemu/rcu.h b/include/qemu/rcu.h
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/include/qemu/osdep.h b/include/qemu/osdep.h
+--- a/include/qemu/osdep.h	2026-12-27 20:02:26.051471305 +0200
++++ b/include/qemu/osdep.h	2026-12-27 22:17:07.631704754 +0200
+@@ -801,7 +801,7 @@
+  * Toggle write/execute on the pages marked MAP_JIT
+  * for the current thread.
+  */
+-#ifdef __APPLE__
++#ifdef __APPLE__ && !defined(CONFIG_TCG_INTERPRETER)
+ static inline void qemu_thread_jit_execute(void)
+ {
+     pthread_jit_write_protect_np(true);
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/include/qemu/rcu.h b/include/qemu/rcu.h
 --- a/include/qemu/rcu.h	2026-12-27 20:02:26.051220747 +0200
 +++ b/include/qemu/rcu.h	2026-12-27 20:03:16.481333700 +0200
 @@ -129,6 +129,10 @@
@@ -65,7 +77,7 @@ diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/include/qemu/rcu.h b/include/qem
  void rcu_enable_atfork(void);
  void rcu_disable_atfork(void);
  
-diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/net/slirp.c b/net/slirp.c
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/net/slirp.c b/net/slirp.c
 --- a/net/slirp.c	2026-12-27 20:02:25.877590026 +0200
 +++ b/net/slirp.c	2026-12-27 20:35:33.843990266 +0200
 @@ -26,6 +26,13 @@
@@ -82,7 +94,7 @@ diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/net/slirp.c b/net/slirp.c
  
  #if defined(CONFIG_SMBD_COMMAND)
  #include <pwd.h>
-diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/system/cpus.c b/system/cpus.c
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/system/cpus.c b/system/cpus.c
 --- a/system/cpus.c	2026-12-27 20:02:26.036982854 +0200
 +++ b/system/cpus.c	2026-12-27 20:03:36.426280593 +0200
 @@ -23,6 +23,7 @@
@@ -102,7 +114,7 @@ diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/system/cpus.c b/system/cpus.c
          if (!slept) {
              slept = true;
              qemu_plugin_vcpu_idle_cb(cpu);
-diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/system/esp-embed.c b/system/esp-embed.c
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/system/esp-embed.c b/system/esp-embed.c
 --- a/system/esp-embed.c	1970-01-01 02:00:00.000000000 +0200
 +++ b/system/esp-embed.c	2026-12-27 20:12:36.387066008 +0200
 @@ -0,0 +1,377 @@
@@ -483,7 +495,7 @@ diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/system/esp-embed.c b/system/esp-
 +    Keep *k = keep;
 +    return k && qatomic_read(&k->failed);
 +}
-diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/util/rcu.c b/util/rcu.c
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready -x '*.whl' a/util/rcu.c b/util/rcu.c
 --- a/util/rcu.c	2026-12-27 20:02:25.876448607 +0200
 +++ b/util/rcu.c	2026-12-27 20:03:36.425767329 +0200
 @@ -252,6 +252,9 @@

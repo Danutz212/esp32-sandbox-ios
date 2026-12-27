@@ -10,7 +10,7 @@ else C="$C --disable-download --disable-pie --with-coroutine=sigaltstack"; CF="-
 [ -f build.ninja ] || PATH=$P/bin:$PATH $Q/configure $C --extra-cflags="$CF" --extra-ldflags="$LF" > conf.log 2>&1 || { tail -n 60 conf.log; tail -n 40 config.log; exit 1; }
 SUF=; [ $T = ios ] && SUF=-unsigned                               # on Apple systems the plain name is the signed copy
 for A in xtensa riscv32; do
-  ninja -k 0 qemu-system-$A${SUF} > ninja.log 2>&1 || { grep -n "error\|FAILED\|Undefined" -A6 ninja.log | head -80; exit 1; }
+  ninja -k 0 qemu-system-$A${SUF} > ninja.log 2>&1 || { echo "---- $A: $(grep -c ^FAILED ninja.log) files failed. Each different error once:"; grep "error:\|rror: \|Undefined\|ld: " ninja.log | sed 's#.*/ios/build/##' | sort | uniq -c | sort -rn | cut -c1-260 | head -70; grep -n -A14 "Undefined symbols" ninja.log | head -60; tail -n 5 ninja.log | cut -c1-300; exit 1; }
   # the program's own link command, turned into one for a library, with our entry in place of main()
   ninja -t compdb | python3 -c "
 import json,sys
