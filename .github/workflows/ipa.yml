@@ -2,11 +2,16 @@ name: Build the iPhone app
 on:
   push:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Which Mac to build on. Try another one when none is free
+        type: choice
+        options: [macos-26-intel, macos-15-intel, macos-15, macos-26]
 permissions:
   contents: write
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -16,20 +21,28 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/pip" install -q meson==1.5.2 packaging setuptools distlib tomli
           echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: libs
         with:
           path: |
             ios/build/ios/prefix
             ios/build/ios/*.ok
-            ios/build/ios/sdl
           key: libs-${{ hashFiles('ios/deps.sh', 'ios/vendor/*') }}
       - name: Libraries
         run: ./ios/deps.sh ios
+      - uses: actions/cache/save@v4
+        if: steps.libs.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ios/build/ios/prefix
+            ios/build/ios/*.ok
+          key: libs-${{ hashFiles('ios/deps.sh', 'ios/vendor/*') }}
       - name: Emulator source
         run: ./ios/qemu.sh
       - name: Emulator
         run: ./ios/engine.sh ios
       - name: App
+        if: ${{ !cancelled() }}                                  # even when the emulator failed, to see all problems at once
         run: ./ios/app.sh
       - uses: actions/upload-artifact@v4
         with:
