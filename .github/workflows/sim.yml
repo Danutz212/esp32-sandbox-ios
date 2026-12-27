@@ -33,10 +33,26 @@ jobs:
             ios/build/sim/prefix
             ios/build/sim/*.ok
           key: simlibs-${{ hashFiles('ios/deps.sh', 'ios/target.sh', 'ios/vendor/*') }}
+      - uses: actions/cache@v4
+        with:
+          path: ios/build/sim/sdl
+          key: simsdl-2.30.10
+      - uses: actions/cache/restore@v4
+        id: engine
+        with:
+          path: ios/build/sim/engine
+          key: simengine-${{ hashFiles('ios/deps.sh', 'ios/target.sh', 'ios/engine.sh', 'ios/qemu.sh', 'ios/patches/*', 'ios/vendor/*') }}
       - name: Emulator source
+        if: steps.engine.outputs.cache-hit != 'true'
         run: ./ios/qemu.sh
       - name: Emulator
+        if: steps.engine.outputs.cache-hit != 'true'
         run: ./ios/engine.sh sim
+      - uses: actions/cache/save@v4
+        if: steps.engine.outputs.cache-hit != 'true'
+        with:
+          path: ios/build/sim/engine
+          key: simengine-${{ hashFiles('ios/deps.sh', 'ios/target.sh', 'ios/engine.sh', 'ios/qemu.sh', 'ios/patches/*', 'ios/vendor/*') }}
       - name: App
         run: ./ios/app.sh sim
       - name: Test

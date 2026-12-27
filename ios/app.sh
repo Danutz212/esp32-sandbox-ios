@@ -16,7 +16,7 @@ for p in "${P[@]}"; do wait $p; done
 A=$B/Payload/Esp32Sandbox.app; rm -rf $B/Payload; mkdir -p $A/Frameworks
 FW=; for f in UIKit Foundation CoreFoundation CoreGraphics QuartzCore Metal OpenGLES AVFoundation AudioToolbox CoreAudio CoreMotion CoreVideo GameController SafariServices UniformTypeIdentifiers; do FW="$FW -framework $f"; done
 $CC++ $FL -o $A/Esp32Sandbox $O/*.o $B/sdl/lib/libSDL2main.a $B/sdl/lib/libSDL2.a $FW -weak_framework CoreHaptics -weak_framework CoreBluetooth -lobjc -Wl,-rpath,@executable_path/Frameworks
-cp $A/Esp32Sandbox $B/Esp32Sandbox-symbols; xcrun strip -x $A/Esp32Sandbox
+cp $A/Esp32Sandbox $B/Esp32Sandbox-symbols; [ $T = sim ] || xcrun strip -x $A/Esp32Sandbox
 cp $B/engine/*.dylib $A/Frameworks/; cp -r $S/assets $S/demo $S/licenses $A/; cp $ROOT/icons/*.png $A/
 sed -e "s/@MIN@/$MIN/" -e "s/@BUILD@/${GITHUB_RUN_NUMBER:-1}/" $ROOT/Info.plist > $A/Info.plist; [ $T = sim ] && sed -i "" "s/iPhoneOS</iPhoneSimulator</" $A/Info.plist; plutil -convert binary1 $A/Info.plist; printf 'APPL????' > $A/PkgInfo
 for f in $A/Frameworks/*.dylib $A/Esp32Sandbox; do codesign -f -s - $f; done            # a stand-in signature: Sideloadly puts the real one on

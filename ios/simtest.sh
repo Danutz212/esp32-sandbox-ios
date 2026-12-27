@@ -8,11 +8,13 @@ xcrun simctl boot $U; timeout_() { perl -e 'alarm shift; exec @ARGV' "$@"; }; ti
 xcrun simctl install $U $A || exit 1; B=$(xcrun simctl get_app_container $U $I app); echo "$B"
 shot() { xcrun simctl io $U screenshot $O/$1.png >/dev/null 2>&1; }
 run() { xcrun simctl terminate $U $I 2>/dev/null; sleep 1; xcrun simctl launch $U $I "$@"; }
-run; sleep 12; shot 0-first
-run $B/demo/s3/handheld_test.ino.bin; sleep 25; shot 1-play
-run $B/demo/esp32/any_demo.ino.bin --page 1; sleep 20; shot 2-bench
-run --page 4; sleep 8; shot 3-settings
-run --cycle 2; for i in $(seq 17); do sleep 10; [ $((i % 4)) = 0 ] && shot 4-cycle$i; done
+stuck() { P=$(pgrep -x Esp32Sandbox | head -1); echo "==== what it is doing, pid $P"; ps -M -o pid,%cpu,time $P 2>/dev/null | head; sample $P 2 -mayDie 2>/dev/null | grep -v "^ *$" | head -230 | cut -c1-190; }
+LOG() { cat $(xcrun simctl get_app_container $U $I data)/Documents/log.txt; }
+sysctl -n hw.ncpu; uptime
+run --cycle 1; for i in $(seq 24); do sleep 5; LOG | grep -q "CYCLE done" && break; [ $i = 8 ] && shot 1-cycle; [ $i = 16 ] && stuck; done; date +%T; shot 2-cycle
+run $B/demo/esp32/any_demo.ino.bin --page 1; sleep 25; shot 3-bench; LOG
+run --cycle 2; for i in $(seq 40); do sleep 5; LOG | grep -q "CYCLE done" && break; done
 DATA=$(xcrun simctl get_app_container $U $I data); echo "==== log.txt"; cat $DATA/Documents/log.txt; echo "==== log-before.txt"; cat $DATA/Documents/log-before.txt; ls -la $DATA/Documents
 for f in ~/Library/Logs/DiagnosticReports/Esp32Sandbox*; do [ -f "$f" ] && { echo "==== $f"; head -c 9000 "$f"; }; done
+for f in $O/*.png; do sips -Z 700 -s format jpeg -s formatOptions 45 $f --out $O/t.jpg >/dev/null 2>&1; echo "PIC $(basename $f) $(base64 -i $O/t.jpg | tr -d "\n")"; done; rm -f $O/t.jpg
 grep -q "CYCLE done" $DATA/Documents/log.txt

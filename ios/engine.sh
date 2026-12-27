@@ -29,5 +29,5 @@ X
   apple && sed -i.bak -e 's/-Wl,-pie//' -e 's/ -pie / /' ld.sh
   bash ld.sh || { cut -c1-600 ld.sh; exit 1; }
 done
-apple && xcrun strip -x $B/engine/*.dylib
+[ $T = ios ] && xcrun strip -x $B/engine/*.dylib            # the simulator keeps its names, to see where it is when it hangs
 ls -la $B/engine

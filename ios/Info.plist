@@ -20,6 +20,7 @@
 <key>UILaunchScreen</key><dict/>
 <key>UIStatusBarStyle</key><string>UIStatusBarStyleLightContent</string>
 <key>UIViewControllerBasedStatusBarAppearance</key><false/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
 <key>UIFileSharingEnabled</key><true/>
 <key>LSSupportsOpeningDocumentsInPlace</key><true/>
 <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
