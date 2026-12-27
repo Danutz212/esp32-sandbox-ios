@@ -5,7 +5,7 @@ J=$(getconf _NPROCESSORS_ONLN)
 if [ $T = ios ]; then
   SDK=$(xcrun --sdk iphoneos --show-sdk-path); MIN=${IOS_MIN:-15.0}
   FL="-arch arm64 -isysroot $SDK -miphoneos-version-min=$MIN"; HOST="--host=aarch64-apple-darwin"; CC="$(xcrun -f clang)"
-  export CFLAGS="$FL -O2 -fno-common" CXXFLAGS="$FL -O2" LDFLAGS="$FL" OBJCFLAGS="$FL -O2"
+  export CPPFLAGS="$FL" CFLAGS="$FL -O2 -fno-common" CXXFLAGS="$FL -O2" LDFLAGS="$FL" OBJCFLAGS="$FL -O2"
   ML="$(printf "'%s'," $FL)"; SYS="system = 'darwin'
 cpu_family = 'aarch64'
 cpu = 'aarch64'"
@@ -45,6 +45,7 @@ done_ ffi || ( un ffi libffi-3.4.6.tar.gz; conf --disable-docs --disable-multi-o
 done_ gpgerror || ( un gpgerror libgpg-error_1.47.orig.tar.bz2; conf --disable-doc --disable-tests --disable-nls --disable-languages; ok gpgerror ) || BAD="$BAD gpgerror"
 done_ gcrypt || ( un gcrypt libgcrypt20_1.10.3.orig.tar.bz2
   [ $T = ios ] && sed -i.bak '/^SUBDIRS/s/ tests//' Makefile.in      # the test programs call system(), which iPhones don't have
+  [ $T = ios ] && export CFLAGS="$CFLAGS -include sys/random.h"        # for getentropy()
   conf --disable-doc --disable-asm --with-libgpg-error-prefix=$P; ok gcrypt ) || BAD="$BAD gcrypt"
 done_ pixman || ( un pixman pixman_0.42.2.orig.tar.gz; sed -i.bak 's/^SUBDIRS = pixman demos test/SUBDIRS = pixman/' Makefile.in
   conf --disable-gtk --disable-libpng --disable-openmp --disable-arm-a64-neon --disable-arm-neon --disable-arm-simd; ok pixman ) || BAD="$BAD pixman"
