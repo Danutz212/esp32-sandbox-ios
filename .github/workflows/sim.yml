@@ -1,7 +1,6 @@
 name: Try it on a simulated iPhone
 on:
-  push:
-  workflow_dispatch:
+  workflow_dispatch:                       # by hand only: the free Macs are too slow for the simulator
 concurrency:
   group: sim
   cancel-in-progress: true

@@ -1,7 +1,7 @@
 name: Build the iPhone app
 on:
   push:
-    paths-ignore: ['.github/workflows/sim.yml', 'ios/simtest.sh', '**.md']
+    paths-ignore: ['.github/workflows/sim.yml', '.github/workflows/test.yml', 'ios/simtest.sh', 'ios/test/**', '**.md']
   workflow_dispatch:
     inputs:
       mac:
