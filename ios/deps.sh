@@ -37,24 +37,25 @@ MC="--cross-file $B/cross.ini"; else MC="-Dc_args=-fPIC"; fi
 un() { [ -d $B/src/$1 ] || { mkdir -p $B/src/$1; tar xf $ROOT/vendor/$2 -C $B/src/$1 --strip-components 1; }; cd $B/src/$1; }
 done_() { [ -f $B/$1.ok ]; }
 ok() { touch $B/$1.ok; echo "== $1 done"; }
-quiet() { "$@" > $B/log.txt 2>&1 || { tail -60 $B/log.txt; exit 1; }; }
+quiet() { "$@" > $B/log.txt 2>&1 || { echo "---- ${PWD##*/}: $*"; grep -n -A5 "error[: ]\|ERROR\|Error \|Undefined" $B/log.txt | cut -c1-300 | tail -n 40; echo "..."; tail -n 12 $B/log.txt | cut -c1-300; exit 1; }; }
 conf() { quiet ./configure $HOST --prefix=$P --disable-shared --enable-static "$@"; quiet make -j$J; quiet make install; }
 
-done_ pcre2 || { un pcre2 pcre2_10.42.orig.tar.gz; conf --enable-unicode --disable-jit; ok pcre2; }
-done_ ffi || { un ffi libffi-3.4.6.tar.gz; conf --disable-docs --disable-multi-os-directory --disable-exec-static-tramp; ok ffi; }
-done_ gpgerror || { un gpgerror libgpg-error_1.47.orig.tar.bz2; conf --disable-doc --disable-tests --disable-nls --disable-languages; ok gpgerror; }
-done_ gcrypt || { un gcrypt libgcrypt20_1.10.3.orig.tar.bz2
+done_ pcre2 || ( un pcre2 pcre2_10.42.orig.tar.gz; conf --enable-unicode --disable-jit; ok pcre2 ) || BAD="$BAD pcre2"
+done_ ffi || ( un ffi libffi-3.4.6.tar.gz; conf --disable-docs --disable-multi-os-directory --disable-exec-static-tramp; ok ffi ) || BAD="$BAD ffi"
+done_ gpgerror || ( un gpgerror libgpg-error_1.47.orig.tar.bz2; conf --disable-doc --disable-tests --disable-nls --disable-languages; ok gpgerror ) || BAD="$BAD gpgerror"
+done_ gcrypt || ( un gcrypt libgcrypt20_1.10.3.orig.tar.bz2
   [ $T = ios ] && sed -i.bak '/^SUBDIRS/s/ tests//' Makefile.in      # the test programs call system(), which iPhones don't have
-  conf --disable-doc --disable-asm --with-libgpg-error-prefix=$P; ok gcrypt; }
-done_ pixman || { un pixman pixman_0.42.2.orig.tar.gz; sed -i.bak 's/^SUBDIRS = pixman demos test/SUBDIRS = pixman/' Makefile.in
-  conf --disable-gtk --disable-libpng --disable-openmp --disable-arm-a64-neon --disable-arm-neon --disable-arm-simd; ok pixman; }
-done_ glib || { un glib glib2.0_2.80.0.orig.tar.xz; mkdir -p subprojects/proxy-libintl; tar xf $ROOT/vendor/proxy-libintl.tar.gz -C subprojects
+  conf --disable-doc --disable-asm --with-libgpg-error-prefix=$P; ok gcrypt ) || BAD="$BAD gcrypt"
+done_ pixman || ( un pixman pixman_0.42.2.orig.tar.gz; sed -i.bak 's/^SUBDIRS = pixman demos test/SUBDIRS = pixman/' Makefile.in
+  conf --disable-gtk --disable-libpng --disable-openmp --disable-arm-a64-neon --disable-arm-neon --disable-arm-simd; ok pixman ) || BAD="$BAD pixman"
+done_ glib || ( un glib glib2.0_2.80.0.orig.tar.xz; mkdir -p subprojects/proxy-libintl; tar xf $ROOT/vendor/proxy-libintl.tar.gz -C subprojects
   # only the core library is needed, not the object system or the desktop parts
   for d in gobject gio girepository fuzzing tests gthread; do sed -i.bak "/^subdir('$d')/d" meson.build; done
   sed -i.bak -e "s/^libffi_dep = .*/libffi_dep = []/" -e "s/^libz_dep = .*/libz_dep = []/" meson.build
   quiet meson setup b $MC --prefix=$P --libdir=lib --default-library=static --buildtype=release -Dtests=false -Dnls=disabled -Dselinux=disabled -Dxattr=false -Dlibmount=disabled -Dman-pages=disabled -Dintrospection=disabled -Dlibelf=disabled -Ddtrace=false -Dsystemtap=false -Dglib_debug=disabled
-  quiet ninja -C b install; ok glib; }
-done_ slirp || { un slirp libslirp_4.7.0.orig.tar.bz2; quiet meson setup b $MC --prefix=$P --libdir=lib --default-library=static --buildtype=release; quiet ninja -C b install; ok slirp; }
+  quiet ninja -C b install; ok glib ) || BAD="$BAD glib"
+done_ slirp || ( un slirp libslirp_4.7.0.orig.tar.bz2; quiet meson setup b $MC --prefix=$P --libdir=lib --default-library=static --buildtype=release; quiet ninja -C b install; ok slirp ) || BAD="$BAD slirp"
+[ -z "$BAD" ] || { echo "Failed:$BAD"; exit 1; }
 # everything is static, so whoever links one of these needs what is behind it as well
 for f in $P/lib/pkgconfig/*.pc; do python3 - $f <<'X'
 import sys,re
