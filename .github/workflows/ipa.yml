@@ -7,6 +7,9 @@ on:
         description: Which Mac to build on. Try another one when none is free
         type: choice
         options: [macos-26-intel, macos-15-intel, macos-15, macos-26]
+concurrency:
+  group: ipa
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -17,9 +20,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
-          brew install ninja pkg-config cmake || true
           python3 -m venv "$RUNNER_TEMP/py"
-          "$RUNNER_TEMP/py/bin/pip" install -q meson==1.5.2 packaging setuptools distlib tomli
+          "$RUNNER_TEMP/py/bin/pip" install -q meson==1.5.2 ninja packaging setuptools distlib tomli
+          command -v cmake || "$RUNNER_TEMP/py/bin/pip" install -q cmake
+          if ! command -v pkg-config; then HOMEBREW_NO_AUTO_UPDATE=1 brew install pkgconf; fi
           echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
       - uses: actions/cache/restore@v4
         id: libs
