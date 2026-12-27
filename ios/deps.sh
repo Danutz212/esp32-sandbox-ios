@@ -4,7 +4,7 @@ set -e; cd "$(dirname "$0")"; ROOT=$PWD; T=$1; B=$ROOT/build/$T; P=$B/prefix; mk
 J=$(getconf _NPROCESSORS_ONLN)
 . ./target.sh
 if apple; then
-  HOST="--host=$CPU-apple-darwin"; CC="$(xcrun -f clang)"
+  HOST="--host=$CPU-apple-darwin --build=$(uname -m)-apple-darwin99"   # both given: nothing built here is run on this Mac; CC="$(xcrun -f clang)"
   export CPPFLAGS="$FL" CFLAGS="$FL -O2 -fno-common" CXXFLAGS="$FL -O2" LDFLAGS="$FL" OBJCFLAGS="$FL -O2"
   ML="$(printf "'%s'," $FL)"; SYS="system = 'darwin'
 cpu_family = '$CPU'
