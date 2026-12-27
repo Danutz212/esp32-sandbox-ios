@@ -1,0 +1,55 @@
+name: Build the iPhone app
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          brew install ninja pkg-config cmake || true
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q meson==1.5.2 packaging setuptools distlib tomli
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ios/build/ios/prefix
+            ios/build/ios/*.ok
+            ios/build/ios/sdl
+          key: libs-${{ hashFiles('ios/deps.sh', 'ios/vendor/*') }}
+      - name: Libraries
+        run: ./ios/deps.sh ios
+      - name: Emulator source
+        run: ./ios/qemu.sh
+      - name: Emulator
+        run: ./ios/engine.sh ios
+      - name: App
+        run: ./ios/app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Esp32Sandbox-ipa
+          path: ios/Esp32Sandbox.ipa
+      - name: Put it on the releases page
+        if: github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest build" --notes "Install Esp32Sandbox.ipa with Sideloadly."
+          gh release upload latest ios/Esp32Sandbox.ipa --clobber
+      - name: Logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            ios/build/ios/*.txt
+            ios/build/ios/*.log
+            ios/build/ios/qemu/*.log
+            ios/build/ios/qemu/*.sh
+            ios/build/ios/qemu/meson-logs/meson-log.txt

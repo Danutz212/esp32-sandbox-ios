@@ -1,0 +1,549 @@
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/accel/tcg/tcg-accel-ops-mttcg.c b/accel/tcg/tcg-accel-ops-mttcg.c
+--- a/accel/tcg/tcg-accel-ops-mttcg.c	2026-12-27 20:02:25.903533891 +0200
++++ b/accel/tcg/tcg-accel-ops-mttcg.c	2026-12-27 20:03:36.426169442 +0200
+@@ -24,6 +24,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "qemu/rcu.h"
+ #include "sysemu/tcg.h"
+ #include "sysemu/replay.h"
+ #include "sysemu/cpu-timers.h"
+@@ -116,7 +117,7 @@
+ 
+         qatomic_set_mb(&cpu->exit_request, 0);
+         qemu_wait_io_event(cpu);
+-    } while (!cpu->unplug || cpu_can_run(cpu));
++    } while (!qatomic_read(&esp_quit) && (!cpu->unplug || cpu_can_run(cpu)));
+ 
+     tcg_cpu_destroy(cpu);
+     bql_unlock();
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/accel/tcg/tcg-accel-ops-rr.c b/accel/tcg/tcg-accel-ops-rr.c
+--- a/accel/tcg/tcg-accel-ops-rr.c	2026-12-27 20:02:25.903476291 +0200
++++ b/accel/tcg/tcg-accel-ops-rr.c	2026-12-27 20:03:36.426063202 +0200
+@@ -24,6 +24,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "qemu/rcu.h"
+ #include "qemu/lockable.h"
+ #include "sysemu/tcg.h"
+ #include "sysemu/replay.h"
+@@ -109,7 +110,7 @@
+ {
+     CPUState *cpu;
+ 
+-    while (all_cpu_threads_idle()) {
++    while (all_cpu_threads_idle() && !qatomic_read(&esp_quit)) {
+         rr_stop_kick_timer();
+         qemu_cond_wait_bql(first_cpu->halt_cond);
+     }
+@@ -299,6 +300,12 @@
+         }
+ 
+         rr_wait_io_event();
++        if (qatomic_read(&esp_quit)) {
++            rcu_remove_force_rcu_notifier(&force_rcu);
++            rcu_unregister_thread();
++            bql_unlock();
++            return NULL;
++        }
+         rr_deal_with_unplugged_cpus();
+     }
+ 
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/include/qemu/rcu.h b/include/qemu/rcu.h
+--- a/include/qemu/rcu.h	2026-12-27 20:02:26.051220747 +0200
++++ b/include/qemu/rcu.h	2026-12-27 20:03:16.481333700 +0200
+@@ -129,6 +129,10 @@
+ /*
+  * Support for fork().  fork() support is enabled at startup.
+  */
++/* For running inside another program, see system/esp-embed.c */
++extern bool esp_ctors, esp_quit;
++void rcu_esp_end(void);
++
+ void rcu_enable_atfork(void);
+ void rcu_disable_atfork(void);
+ 
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/net/slirp.c b/net/slirp.c
+--- a/net/slirp.c	2026-12-27 20:02:25.877590026 +0200
++++ b/net/slirp.c	2026-12-27 20:35:33.843990266 +0200
+@@ -26,6 +26,13 @@
+ #include "qemu/log.h"
+ #include "net/slirp.h"
+ 
++#ifdef __APPLE__
++#include <TargetConditionals.h>
++#if TARGET_OS_IPHONE
++#define system(cmd) (-1)            /* there are no other programs to run on a phone */
++#endif
++#endif
++
+ 
+ #if defined(CONFIG_SMBD_COMMAND)
+ #include <pwd.h>
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/system/cpus.c b/system/cpus.c
+--- a/system/cpus.c	2026-12-27 20:02:26.036982854 +0200
++++ b/system/cpus.c	2026-12-27 20:03:36.426280593 +0200
+@@ -23,6 +23,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "qemu/rcu.h"
+ #include "monitor/monitor.h"
+ #include "qemu/coroutine-tls.h"
+ #include "qapi/error.h"
+@@ -454,7 +455,7 @@
+ {
+     bool slept = false;
+ 
+-    while (cpu_thread_is_idle(cpu)) {
++    while (cpu_thread_is_idle(cpu) && !qatomic_read(&esp_quit)) {
+         if (!slept) {
+             slept = true;
+             qemu_plugin_vcpu_idle_cb(cpu);
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/system/esp-embed.c b/system/esp-embed.c
+--- a/system/esp-embed.c	1970-01-01 02:00:00.000000000 +0200
++++ b/system/esp-embed.c	2026-12-27 20:12:36.387066008 +0200
+@@ -0,0 +1,377 @@
++/*
++ * Runs the emulator inside another program, and lets it start again after it has ended.
++ *
++ * QEMU expects to be a process of its own: once it has run, its global state can't be used again. So the
++ * library keeps a copy of its own data from the moment it was loaded. Each run starts by putting that copy
++ * back and running the library's constructors, as if it had just been loaded.
++ *
++ * All libraries it uses have to be linked in statically, except for the system's own.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "qemu/main-loop.h"
++#include "qemu/rcu.h"
++#include "qemu/thread.h"
++#include "qemu-main.h"
++#include "block/aio.h"
++#include "block/thread-pool.h"
++#include "hw/core/cpu.h"
++#include "sysemu/cpus.h"
++#include "sysemu/runstate.h"
++#include "sysemu/sysemu.h"
++#include <dlfcn.h>
++#ifdef __APPLE__
++#include <mach-o/loader.h>
++#include <mach-o/getsect.h>
++#include <malloc/malloc.h>
++#else
++#include <link.h>
++#endif
++
++#define API __attribute__((visibility("default")))
++API int esp_run(int argc, char **argv);
++API bool esp_stop(void);
++API bool esp_failed(void);
++typedef void (*InitFn)(int, char **, char **);
++typedef struct { char *p; size_t n; char *copy; } Seg;
++typedef struct { char *p; size_t n; } Map;
++
++/* Lives on the system's heap, because everything in this library is put back to how it was loaded */
++typedef struct {
++    Seg seg[16]; int nseg;
++    InitFn init[4096]; int ninit;
++    pthread_key_t key[512]; int nkey;
++    Map map[512]; int nmap;
++    pthread_mutex_t lock;
++    int ready, failed, status;
++#ifdef __APPLE__
++    malloc_zone_t *zone;
++#endif
++} Keep;
++static Keep *keep;
++
++static void snapshot(void);
++static void add_seg(Keep *k, void *p, size_t n)
++{
++    if (n && k->nseg < 16) {
++        Seg *s = &k->seg[k->nseg++];
++        s->p = p; s->n = n;
++    }
++}
++
++#ifdef __APPLE__
++extern const struct mach_header_64 __dso_handle;
++static void find_parts(Keep *k)
++{
++    const struct mach_header_64 *mh = &__dso_handle;
++    static const char *const names[] = { "__DATA", "__DATA_DIRTY" };
++    static const char *const holders[] = { "__DATA_CONST", "__DATA", "__AUTH_CONST" };
++    unsigned long n;
++    uint8_t *p;
++
++    for (int i = 0; i < 2; i++) {
++        n = 0;
++        p = getsegmentdata(mh, names[i], &n);
++        if (p) {
++            add_seg(k, p, n);
++        }
++    }
++    n = 0;
++    p = getsectiondata(mh, "__TEXT", "__init_offsets", &n);
++    for (unsigned long i = 0; p && i < n / 4; i++) {
++        k->init[k->ninit++] = (InitFn)((char *)mh + ((uint32_t *)p)[i]);
++    }
++    for (int h = 0; h < 3; h++) {
++        n = 0;
++        p = getsectiondata(mh, holders[h], "__mod_init_func", &n);
++        for (unsigned long i = 0; p && i < n / sizeof(InitFn); i++) {
++            k->init[k->ninit++] = ((InitFn *)p)[i];
++        }
++    }
++}
++#else
++static int find_cb(struct dl_phdr_info *in, size_t size, void *arg)
++{
++    Keep *k = arg;
++    uintptr_t me = (uintptr_t)&keep, base = in->dlpi_addr, ro = 0, ron = 0;
++    const ElfW(Phdr) *h = in->dlpi_phdr;
++    bool mine = false;
++
++    for (int i = 0; i < in->dlpi_phnum; i++) {
++        mine |= h[i].p_type == PT_LOAD && me - (base + h[i].p_vaddr) < h[i].p_memsz;
++        if (h[i].p_type == PT_GNU_RELRO) {
++            ro = base + h[i].p_vaddr;
++            ron = ROUND_UP(ro + h[i].p_memsz, 4096);
++        }
++    }
++    if (!mine) {
++        return 0;
++    }
++    for (int i = 0; i < in->dlpi_phnum; i++) {
++        uintptr_t a = base + h[i].p_vaddr, e = a + h[i].p_memsz;
++        if (h[i].p_type == PT_LOAD && (h[i].p_flags & PF_W)) {
++            if (ro >= a && ro < e) {
++                a = MIN(ron, e);
++            }
++            add_seg(k, (void *)a, e - a);
++        }
++        if (h[i].p_type == PT_DYNAMIC) {
++            InitFn *f = NULL;
++            size_t n = 0;
++            for (ElfW(Dyn) *d = (void *)(base + h[i].p_vaddr); d->d_tag; d++) {
++                if (d->d_tag == DT_INIT_ARRAY) {
++                    f = (void *)(d->d_un.d_ptr < base ? base + d->d_un.d_ptr : d->d_un.d_ptr);
++                } else if (d->d_tag == DT_INIT_ARRAYSZ) {
++                    n = d->d_un.d_val / sizeof(*f);
++                }
++            }
++            for (size_t j = 0; j < n; j++) {
++                k->init[k->ninit++] = f[j];
++            }
++        }
++    }
++    return 1;
++}
++static void find_parts(Keep *k)
++{
++    dl_iterate_phdr(find_cb, k);
++}
++#endif
++
++/* Has to be the first constructor: it is linked first, and has the highest priority */
++static void __attribute__((constructor(101))) snapshot(void)
++{
++    if (keep) {
++        return;
++    }
++#ifdef __APPLE__
++    Keep *k = malloc_zone_calloc(malloc_default_zone(), 1, sizeof(*k));
++#else
++    Keep *k = mmap64(NULL, sizeof(*k), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++#endif
++    find_parts(k);
++    pthread_mutex_init(&k->lock, NULL);
++    for (int i = 0; i < k->nseg; i++) {
++        Seg *s = &k->seg[i];
++        s->copy = ((void *(*)(void *, size_t, int, int, int, off_t))dlsym(RTLD_NEXT, "mmap"))
++                  (NULL, s->n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
++        memcpy(s->copy, s->p, s->n);
++    }
++    keep = k;
++    esp_ctors = false;                  /* no threads yet: they start with the first run */
++}
++
++static void put_back(Keep *k)
++{
++    for (int i = 0; i < k->nseg; i++) {
++        memcpy(k->seg[i].p, k->seg[i].copy, k->seg[i].n);
++    }
++    keep = k;
++}
++
++/* ---- calls to the system that leave something behind, which has to be cleaned up after each run ---- */
++
++void exit(int status)                   /* a wrong argument or a missing file must not end the whole app */
++{
++    Keep *k = keep;
++    k->status = status;
++    qatomic_set(&k->failed, 1);
++    pthread_exit(NULL);
++}
++
++int atexit(void (*fn)(void))
++{
++    return 0;
++}
++
++int pthread_atfork(void (*a)(void), void (*b)(void), void (*c)(void))
++{
++    return 0;
++}
++
++int pthread_key_create(pthread_key_t *key, void (*fn)(void *))
++{
++    int r = ((int (*)(pthread_key_t *, void (*)(void *)))dlsym(RTLD_NEXT, "pthread_key_create"))(key, fn);
++    Keep *k = keep;
++    if (!r && k) {
++        pthread_mutex_lock(&k->lock);
++        if (k->nkey < 512) {
++            k->key[k->nkey++] = *key;
++        }
++        pthread_mutex_unlock(&k->lock);
++    }
++    return r;
++}
++int pthread_key_delete(pthread_key_t key)
++{
++    Keep *k = keep;
++    if (k) {
++        pthread_mutex_lock(&k->lock);
++        for (int i = 0; i < k->nkey; i++) {
++            if (k->key[i] == key) {
++                k->key[i--] = k->key[--k->nkey];
++            }
++        }
++        pthread_mutex_unlock(&k->lock);
++    }
++    return ((int (*)(pthread_key_t))dlsym(RTLD_NEXT, "pthread_key_delete"))(key);
++}
++
++#undef mmap
++#undef munmap
++static void *map_tracked(void *a, size_t n, int prot, int flags, int fd, off_t off)
++{
++    void *p = ((void *(*)(void *, size_t, int, int, int, off_t))dlsym(RTLD_NEXT, "mmap"))(a, n, prot, flags, fd, off);
++    Keep *k = keep;
++    if (p != MAP_FAILED && k && !(flags & MAP_FIXED)) {
++        pthread_mutex_lock(&k->lock);
++        if (k->nmap < 512) {
++            k->map[k->nmap++] = (Map) { p, ROUND_UP(n, qemu_real_host_page_size()) };
++        }
++        pthread_mutex_unlock(&k->lock);
++    }
++    return p;
++}
++void *mmap(void *a, size_t n, int prot, int flags, int fd, off_t off)
++{
++    return map_tracked(a, n, prot, flags, fd, off);
++}
++#ifndef __APPLE__
++__asm__(".globl mmap\n.set mmap, mmap64");       /* with large files, mmap() is called mmap64() */
++#endif
++int munmap(void *a, size_t n)
++{
++    char *p = a, *e = p + ROUND_UP(n, qemu_real_host_page_size());
++    Keep *k = keep;
++    if (k) {
++        pthread_mutex_lock(&k->lock);
++        for (int i = k->nmap - 1; i >= 0; i--) {
++            Map m = k->map[i];
++            char *me = m.p + m.n;
++            if (e <= m.p || p >= me) {
++                continue;
++            }
++            k->map[i] = k->map[--k->nmap];
++            if (m.p < p && k->nmap < 512) {
++                k->map[k->nmap++] = (Map) { m.p, p - m.p };
++            }
++            if (me > e && k->nmap < 512) {
++                k->map[k->nmap++] = (Map) { e, me - e };
++            }
++        }
++        pthread_mutex_unlock(&k->lock);
++    }
++    return ((int (*)(void *, size_t))dlsym(RTLD_NEXT, "munmap"))(a, n);
++}
++
++#ifdef __APPLE__
++/* Everything the emulator allocates goes in a heap of its own, which is thrown away as a whole. free() finds it by itself */
++static malloc_zone_t *heap(void)
++{
++    return keep && keep->zone ? keep->zone : malloc_default_zone();
++}
++void *malloc(size_t n) { return malloc_zone_malloc(heap(), n); }
++void *calloc(size_t c, size_t n) { return malloc_zone_calloc(heap(), c, n); }
++void *valloc(size_t n) { return malloc_zone_valloc(heap(), n); }
++int posix_memalign(void **p, size_t align, size_t n)
++{
++    void *q = malloc_zone_memalign(heap(), align, n);
++    if (!q) {
++        return ENOMEM;
++    }
++    *p = q;
++    return 0;
++}
++#endif
++
++/* ---- what the app calls ---- */
++
++/* Runs until esp_stop(), on a new thread each time. Returns 0 if it ended normally and can be run again */
++API int esp_run(int argc, char **argv)
++{
++    Keep *k = keep;
++    CPUState *cpu;
++    ThreadPool *pool;
++
++    put_back(k);
++    k->ready = k->failed = 0;
++#ifdef __APPLE__
++    k->zone = malloc_create_zone(0, 0);
++#endif
++    esp_ctors = true;
++    for (int i = 0; i < k->ninit; i++) {
++        if (k->init[i] != (InitFn)snapshot) {
++            k->init[i](argc, argv, NULL);
++        }
++    }
++    qemu_init(argc, argv);
++    qatomic_set_mb(&k->ready, 1);
++    k->status = qemu_main_loop();
++    qemu_cleanup(k->status);
++
++    /* No thread may be left when the data is put back */
++    qatomic_set_mb(&esp_quit, true);
++    CPU_FOREACH(cpu) {
++        cpu->exit_request = 1;
++        if (cpu->halt_cond) {
++            qemu_cond_broadcast(cpu->halt_cond);
++        }
++    }
++    bql_unlock();
++    CPU_FOREACH(cpu) {
++        if (cpu->thread && cpu->thread->thread) {
++            QemuThread t = *cpu->thread;
++            CPUState *other;
++            bool seen = false;
++            CPU_FOREACH(other) {
++                if (other == cpu) {
++                    break;
++                }
++                seen |= other->thread == cpu->thread;
++            }
++            if (!seen) {
++                qemu_thread_join(&t);
++            }
++        }
++    }
++    bql_lock();
++    pool = aio_get_thread_pool(qemu_get_aio_context());
++    thread_pool_free(pool);
++    bql_unlock();
++    rcu_esp_end();
++
++    for (int i = 0; i < k->nkey; i++) {
++        ((int (*)(pthread_key_t))dlsym(RTLD_NEXT, "pthread_key_delete"))(k->key[i]);
++    }
++    k->nkey = 0;
++    for (int i = 0; i < k->nmap; i++) {
++        ((int (*)(void *, size_t))dlsym(RTLD_NEXT, "munmap"))(k->map[i].p, k->map[i].n);
++    }
++    k->nmap = 0;
++    put_back(k);
++#ifdef __APPLE__
++    malloc_destroy_zone(k->zone);
++    k->zone = NULL;
++#endif
++    k->ready = 0;
++    return 0;
++}
++
++/* Asks it to end. False while it is still starting: try again a moment later */
++API bool esp_stop(void)
++{
++    Keep *k = keep;
++    if (!k || !qatomic_read(&k->ready)) {
++        return false;
++    }
++    qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_UI);
++    return true;
++}
++
++/* True after a start that can't work, such as a missing file. It can't be run again then */
++API bool esp_failed(void)
++{
++    Keep *k = keep;
++    return k && qatomic_read(&k->failed);
++}
+diff -ruN -x '*.pyc' -x __pycache__ -x .ready a/util/rcu.c b/util/rcu.c
+--- a/util/rcu.c	2026-12-27 20:02:25.876448607 +0200
++++ b/util/rcu.c	2026-12-27 20:03:36.425767329 +0200
+@@ -252,6 +252,9 @@
+     return node;
+ }
+ 
++bool esp_ctors = true, esp_quit;
++static QemuThread rcu_thread;
++
+ static void *call_rcu_thread(void *opaque)
+ {
+     struct rcu_head *node;
+@@ -278,6 +281,10 @@
+                     qemu_event_wait(&rcu_call_ready_event);
+                 }
+             }
++            if (qatomic_read(&esp_quit)) {
++                rcu_unregister_thread();
++                return NULL;
++            }
+             n = qatomic_read(&rcu_call_count);
+         }
+ 
+@@ -401,8 +408,6 @@
+ 
+ static void rcu_init_complete(void)
+ {
+-    QemuThread thread;
+-
+     qemu_mutex_init(&rcu_registry_lock);
+     qemu_mutex_init(&rcu_sync_lock);
+     qemu_event_init(&rcu_gp_event, true);
+@@ -412,12 +417,18 @@
+     /* The caller is assumed to have BQL, so the call_rcu thread
+      * must have been quiescent even after forking, just recreate it.
+      */
+-    qemu_thread_create(&thread, "call_rcu", call_rcu_thread,
+-                       NULL, QEMU_THREAD_DETACHED);
++    qemu_thread_create(&rcu_thread, "call_rcu", call_rcu_thread,
++                       NULL, QEMU_THREAD_JOINABLE);
+ 
+     rcu_register_thread();
+ }
+ 
++void rcu_esp_end(void)
++{
++    qemu_event_set(&rcu_call_ready_event);
++    qemu_thread_join(&rcu_thread);
++}
++
+ static int atfork_depth = 1;
+ 
+ void rcu_enable_atfork(void)
+@@ -464,6 +475,9 @@
+ 
+ static void __attribute__((__constructor__)) rcu_init(void)
+ {
++    if (!esp_ctors) {
++        return;
++    }
+     smp_mb_global_init();
+ #ifdef CONFIG_POSIX
+     pthread_atfork(rcu_init_lock, rcu_init_unlock, rcu_init_child);

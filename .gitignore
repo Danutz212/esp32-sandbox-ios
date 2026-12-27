@@ -1,0 +1,3 @@
+ios/build/
+ios/*.ipa
+.DS_Store
