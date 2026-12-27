@@ -37,7 +37,7 @@ MC="--cross-file $B/cross.ini"; else MC="-Dc_args=-fPIC"; fi
 un() { [ -d $B/src/$1 ] || { mkdir -p $B/src/$1; tar xf $ROOT/vendor/$2 -C $B/src/$1 --strip-components 1; }; cd $B/src/$1; }
 done_() { [ -f $B/$1.ok ]; }
 ok() { touch $B/$1.ok; echo "== $1 done"; }
-quiet() { "$@" > $B/log.txt 2>&1 || { echo "---- ${PWD##*/}: $*"; grep -n -A5 "error[: ]\|ERROR\|Error \|Undefined" $B/log.txt | cut -c1-300 | tail -n 40; echo "..."; tail -n 12 $B/log.txt | cut -c1-300; exit 1; }; }
+quiet() { echo "   $(date +%T) ${PWD##*/}: $(echo "$*" | cut -c1-40)"; perl -e 'alarm 420; exec @ARGV' "$@" < /dev/null > $B/log.txt 2>&1 || { echo "---- ${PWD##*/}: $*"; grep -n -A5 "error[: ]\|ERROR\|Error \|Undefined" $B/log.txt | cut -c1-300 | tail -n 40; echo "..."; tail -n 12 $B/log.txt | cut -c1-300; exit 1; }; }
 conf() { quiet ./configure $HOST --prefix=$P --disable-shared --enable-static "$@"; quiet make -j$J; quiet make install; }
 
 done_ pcre2 || ( un pcre2 pcre2_10.42.orig.tar.gz; conf --enable-unicode --disable-jit; ok pcre2 ) || BAD="$BAD pcre2"
@@ -45,7 +45,7 @@ done_ ffi || ( un ffi libffi-3.4.6.tar.gz; conf --disable-docs --disable-multi-o
 done_ gpgerror || ( un gpgerror libgpg-error_1.47.orig.tar.bz2; conf --disable-doc --disable-tests --disable-nls --disable-languages; ok gpgerror ) || BAD="$BAD gpgerror"
 done_ gcrypt || ( un gcrypt libgcrypt20_1.10.3.orig.tar.bz2
   [ $T = ios ] && sed -i.bak '/^SUBDIRS/s/ tests//' Makefile.in      # the test programs call system(), which iPhones don't have
-  [ $T = ios ] && perl -pi -e 's/^(#include <unistd.h>.*)$/$1\n#include <sys\/random.h>/' random/rndgetentropy.c && grep -q 'sys/random.h' random/rndgetentropy.c
+  [ $T = ios ] && export ac_cv_func_getentropy=no                  # no header for it there; /dev/urandom does as well
   conf --disable-doc --disable-asm --with-libgpg-error-prefix=$P; ok gcrypt ) || BAD="$BAD gcrypt"
 done_ pixman || ( un pixman pixman_0.42.2.orig.tar.gz; sed -i.bak 's/^SUBDIRS = pixman demos test/SUBDIRS = pixman/' Makefile.in
   conf --disable-gtk --disable-libpng --disable-openmp --disable-arm-a64-neon --disable-arm-neon --disable-arm-simd; ok pixman ) || BAD="$BAD pixman"

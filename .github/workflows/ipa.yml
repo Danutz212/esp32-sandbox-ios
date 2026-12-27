@@ -33,6 +33,7 @@ jobs:
             ios/build/ios/*.ok
           key: libs-${{ hashFiles('ios/deps.sh', 'ios/vendor/*') }}
       - name: Libraries
+        timeout-minutes: 25
         run: ./ios/deps.sh ios
       - uses: actions/cache/save@v4
         if: steps.libs.outputs.cache-hit != 'true'
