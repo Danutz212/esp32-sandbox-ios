@@ -1,0 +1,49 @@
+name: Try it on a simulated iPhone
+on:
+  push:
+  workflow_dispatch:
+concurrency:
+  group: sim
+  cancel-in-progress: true
+jobs:
+  sim:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q meson==1.5.2 ninja packaging setuptools distlib tomli
+          echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        id: libs
+        with:
+          path: |
+            ios/build/sim/prefix
+            ios/build/sim/*.ok
+          key: simlibs-${{ hashFiles('ios/deps.sh', 'ios/target.sh', 'ios/vendor/*') }}
+      - name: Libraries
+        timeout-minutes: 25
+        run: ./ios/deps.sh sim
+      - uses: actions/cache/save@v4
+        if: steps.libs.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ios/build/sim/prefix
+            ios/build/sim/*.ok
+          key: simlibs-${{ hashFiles('ios/deps.sh', 'ios/target.sh', 'ios/vendor/*') }}
+      - name: Emulator source
+        run: ./ios/qemu.sh
+      - name: Emulator
+        run: ./ios/engine.sh sim
+      - name: App
+        run: ./ios/app.sh sim
+      - name: Test
+        timeout-minutes: 25
+        run: ./ios/simtest.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: ios/build/sim/shots

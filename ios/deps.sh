@@ -2,20 +2,20 @@
 # deps.sh ios|linux : builds the emulator's libraries, static, into build/$1/prefix
 set -e; cd "$(dirname "$0")"; ROOT=$PWD; T=$1; B=$ROOT/build/$T; P=$B/prefix; mkdir -p $B/src $P/lib/pkgconfig
 J=$(getconf _NPROCESSORS_ONLN)
-if [ $T = ios ]; then
-  SDK=$(xcrun --sdk iphoneos --show-sdk-path); MIN=${IOS_MIN:-15.0}
-  FL="-arch arm64 -isysroot $SDK -miphoneos-version-min=$MIN"; HOST="--host=aarch64-apple-darwin"; CC="$(xcrun -f clang)"
+. ./target.sh
+if apple; then
+  HOST="--host=$CPU-apple-darwin"; CC="$(xcrun -f clang)"
   export CPPFLAGS="$FL" CFLAGS="$FL -O2 -fno-common" CXXFLAGS="$FL -O2" LDFLAGS="$FL" OBJCFLAGS="$FL -O2"
   ML="$(printf "'%s'," $FL)"; SYS="system = 'darwin'
-cpu_family = 'aarch64'
-cpu = 'aarch64'"
+cpu_family = '$CPU'
+cpu = '$CPU'"
   EXTRA="[properties]
 needs_exe_wrapper = true"
 else
   CC=gcc; HOST=; export CFLAGS="-fPIC -O2"; ML="'-fPIC',"; SYS=
 fi
 export CC PKG_CONFIG_LIBDIR=$P/lib/pkgconfig
-if [ $T = ios ]; then cat > $B/cross.ini <<X
+if apple; then cat > $B/cross.ini <<X
 [binaries]
 c = '$CC'
 cpp = '$CC++'
@@ -44,8 +44,8 @@ done_ pcre2 || ( un pcre2 pcre2_10.42.orig.tar.gz; conf --enable-unicode --disab
 done_ ffi || ( un ffi libffi-3.4.6.tar.gz; conf --disable-docs --disable-multi-os-directory --disable-exec-static-tramp; ok ffi ) || BAD="$BAD ffi"
 done_ gpgerror || ( un gpgerror libgpg-error_1.47.orig.tar.bz2; conf --disable-doc --disable-tests --disable-nls --disable-languages; ok gpgerror ) || BAD="$BAD gpgerror"
 done_ gcrypt || ( un gcrypt libgcrypt20_1.10.3.orig.tar.bz2
-  [ $T = ios ] && sed -i.bak '/^SUBDIRS/s/ tests//' Makefile.in      # the test programs call system(), which iPhones don't have
-  [ $T = ios ] && export ac_cv_func_getentropy=no                  # no header for it there; /dev/urandom does as well
+  apple && sed -i.bak '/^SUBDIRS/s/ tests//' Makefile.in      # the test programs call system(), which iPhones don't have
+  apple && export ac_cv_func_getentropy=no                  # no header for it there; /dev/urandom does as well
   conf --disable-doc --disable-asm --with-libgpg-error-prefix=$P; ok gcrypt ) || BAD="$BAD gcrypt"
 done_ pixman || ( un pixman pixman_0.42.2.orig.tar.gz; sed -i.bak 's/^SUBDIRS = pixman demos test/SUBDIRS = pixman/' Makefile.in
   conf --disable-gtk --disable-libpng --disable-openmp --disable-arm-a64-neon --disable-arm-neon --disable-arm-simd; ok pixman ) || BAD="$BAD pixman"

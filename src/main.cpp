@@ -673,7 +673,7 @@ int main(int argc, char **argv) {
   { Bytes b; int i = 0; if (readFile(root() / "open.txt", b)) for (size_t k = 0; k < g_list.size(); k++) if (U(g_list[k].dir.filename()) == std::string(b.begin(), b.end())) i = (int)k; openProject(i); }
 
   // Developer options: --shot out.bmp seconds, --press NAME, --tab N, --serial TEXT
-  int sizeW = 1540, sizeH = 880;
+  int sizeW = 1540, sizeH = 880, cycle = 0;
 #ifdef ESP_IOS
   g_phone = true;
 #endif
@@ -692,6 +692,7 @@ int main(int argc, char **argv) {
     else if (a == "--shuffle" && i + 1 < argc) {               // put parts and wires in random places, to test the router
       srand(atoi(argv[++i])); for (auto &p : g_p.parts) { p.rot = rand() & 3; for (int n = 0; n < 500; n++) { p.x = snap(rand() % 190 - 20); p.y = snap(rand() % 130 - 25); bool ok = !body(p).hits(bodyB(), 5); for (auto &q : g_p.parts) if (&q != &p) ok &= !body(p).hits(body(q), 4); if (ok) break; } } }
     else if (a == "--phone") g_phone = true;
+    else if (a == "--cycle" && i + 1 < argc) cycle = atoi(argv[++i]);   // run all demos one after the other, for so many rounds
     else if (a == "--page" && i + 1 < argc) g_page = atoi(argv[++i]);
     else if (a == "--finger" && i + 2 < argc) { ImVec2 q = {(float)atof(argv[i + 1]), (float)atof(argv[i + 2])}; g_fing[1000 + i] = {q, q, 0, 0}; i += 2; }
     else if (a == "--size" && i + 2 < argc) { sizeW = atoi(argv[++i]); sizeH = atoi(argv[++i]); }
@@ -788,6 +789,14 @@ int main(int argc, char **argv) {
           lastLook = now; uint64_t h = folderStamp(g_sdDir);
           if (h != g_sdStamp) { g_sdStamp = h; say("The sdcard folder changed. Press Reset to load it onto the card."); }
         }
+      }
+    }
+    if (cycle > 0) {
+      static const char *f[] = {"s3/handheld_test", "c3/c3_oled_demo", "esp32/any_demo", "c6/any_demo", "h2/any_demo", "c5/any_demo", "parts/parts_demo", "mini/tinypico/mini_demo"}; static int k = 0; static Uint32 next = 0; static uint64_t f0 = 0;
+      if (SDL_GetTicks() > next) {
+        if (k) { std::lock_guard<std::mutex> l(g_emu.m); uint64_t n = g_emu.frame[0].no + g_emu.frame[1].no; std::string u = g_emu.uart.size() > g_emu.usb.size() ? g_emu.uart : g_emu.usb; size_t q = u.rfind("fps"); fprintf(stderr, "CYCLE %d %s: %s, %d frames, %s\n", k, f[(k - 1) % 8], g_emu.running ? "running" : "NOT RUNNING", (int)(n - f0), q == std::string::npos ? "-" : u.substr(q, u.find_first_of("\r\n", q) - q).c_str()); }
+        if (k == cycle * 8) { fprintf(stderr, "CYCLE done\n"); cycle = 0; }
+        else { openBin(g_base / "demo" / (std::string(f[k % 8]) + ".ino.bin")); next = SDL_GetTicks() + 9000; k++; std::lock_guard<std::mutex> l(g_emu.m); f0 = g_emu.frame[0].no + g_emu.frame[1].no; }
       }
     }
     updateScreens();

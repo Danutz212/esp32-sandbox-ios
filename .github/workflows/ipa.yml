@@ -31,7 +31,7 @@ jobs:
           path: |
             ios/build/ios/prefix
             ios/build/ios/*.ok
-          key: libs-${{ hashFiles('ios/deps.sh', 'ios/vendor/*') }}
+          key: libs-${{ hashFiles('ios/deps.sh', 'ios/target.sh', 'ios/vendor/*') }}
       - name: Libraries
         timeout-minutes: 25
         run: ./ios/deps.sh ios
@@ -41,7 +41,7 @@ jobs:
           path: |
             ios/build/ios/prefix
             ios/build/ios/*.ok
-          key: libs-${{ hashFiles('ios/deps.sh', 'ios/vendor/*') }}
+          key: libs-${{ hashFiles('ios/deps.sh', 'ios/target.sh', 'ios/vendor/*') }}
       - name: Emulator source
         run: ./ios/qemu.sh
       - name: Emulator
